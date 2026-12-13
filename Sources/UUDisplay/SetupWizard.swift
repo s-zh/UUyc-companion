@@ -151,17 +151,6 @@ struct DeviceRow: View {
         Binding(get: { cfg.behavior }, set: { cfg.behavior = $0 })
     }
 
-    /// 缩放：nil = 没拨过，按分组默认（电脑组 1 倍、平板 1.5 倍、手机 2 倍）
-    private var zoomBinding: Binding<Double?> {
-        Binding(get: { cfg.zoom }, set: { cfg.zoom = $0 })
-    }
-
-    private static let zoomOptions: [Double] = [1, 1.5, 2, 2.5, 3]
-
-    private static func zoomText(_ z: Double) -> String {
-        z == z.rounded() ? String(Int(z)) : String(z)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -203,15 +192,6 @@ struct DeviceRow: View {
                     }
                     .pickerStyle(.menu).labelsHidden().frame(width: 112)
                     .help("模式：\(DeviceBehavior.defaultsText)没拨过按 UU 分组默认。切换即时生效，无需重新连接")
-
-                    Picker("", selection: zoomBinding) {
-                        Text("缩放默认（\(Self.zoomText(DeviceConfig.defaultZoom(for: cfg)))×）").tag(Double?.none)
-                        ForEach(Self.zoomOptions, id: \.self) { z in
-                            Text("缩放 \(Self.zoomText(z))×").tag(Double?.some(z))
-                        }
-                    }
-                    .pickerStyle(.menu).labelsHidden().frame(width: 118)
-                    .help("屏幕缩放：倍数越大推流后的文字越大，虚拟屏的逻辑分辨率越小。没拨过按分组默认：电脑组 1×、平板 1.4×、手机 2×。注意：逻辑长边小于 800 点或短边小于 525 点时 macOS 不再提供 HiDPI，画面会偏软——想更清晰就降一档")
 
                     Button { showComparison.toggle() } label: {
                         Image(systemName: "questionmark.circle").foregroundStyle(.secondary)

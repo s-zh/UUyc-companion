@@ -65,7 +65,7 @@ final class DisplayManager {
 
     private static func same(_ a: DeviceConfig?, _ b: DeviceConfig?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
-        return a.width == b.width && a.height == b.height && a.hiDPI == b.hiDPI && a.zoom == b.zoom
+        return a.width == b.width && a.height == b.height && a.hiDPI == b.hiDPI
     }
 
     /// 已是同规格虚拟屏则不动
@@ -291,14 +291,8 @@ final class DisplayManager {
             return false
         }
         let settings = CGVirtualDisplaySettings()
-        // mode 尺寸是逻辑点：高清时 = 填的像素 / 2；缩放再除以倍数（倍数越大字越大、逻辑分辨率越小）。
-        // macOS 只在逻辑长边 ≥800 点、短边 ≥525 点时才把 2 倍（HiDPI）模式标记为可用（snug 在 macOS 27 实测，
-        // 与像素上限无关）；缩放落到阈值以下时 HiDPI 用不了（实测会静默回退成 1x、逻辑尺寸等于 framebuffer，
-        // 字反而不放大），这时主动改用 1x：字照样放大，代价是推流分辨率更低、客户端 upscale 倍数更大
-        let z = cfg.effectiveZoom
-        let mw = Int((Double(cfg.hiDPI ? w / 2 : w) / z).rounded())
-        let mh = Int((Double(cfg.hiDPI ? h / 2 : h) / z).rounded())
-        settings.hiDPI = cfg.hiDPI && Double(mw) >= 800 && Double(mh) >= 525
+        settings.hiDPI = cfg.hiDPI
+        let mw = cfg.hiDPI ? w / 2 : w, mh = cfg.hiDPI ? h / 2 : h
         // 本地构建改动：刷新率 60 → 120（原版写死 60，导致 UU 远程串流被压在 60 帧）
         settings.modes = [CGVirtualDisplayMode(width: UInt(mw), height: UInt(mh), refreshRate: 120)]
         guard autoreleasepool(invoking: { display.apply(settings) }) else {
