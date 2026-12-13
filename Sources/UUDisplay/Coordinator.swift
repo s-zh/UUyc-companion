@@ -202,6 +202,8 @@ final class Coordinator {
 
     func shutdown(completion: @escaping () -> Void) {
         touchTap.stopEverything()
+        // 退出前把放大的字号缩回（尽力：回调赶不上 terminate 的话日志会记着欠谁几级）
+        fontBoost.stop()
         display.remove(completion: completion)
     }
 }

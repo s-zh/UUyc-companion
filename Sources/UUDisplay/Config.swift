@@ -66,7 +66,7 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
         uuComputer = try c.decodeIfPresent(Bool.self, forKey: .uuComputer)
         platform = try c.decodeIfPresent(String.self, forKey: .platform)
         behavior = try? c.decodeIfPresent(DeviceBehavior.self, forKey: .behavior)
-        zoom = try c.decodeIfPresent(Double.self, forKey: .zoom)
+        zoom = try? c.decodeIfPresent(Double.self, forKey: .zoom)
     }
 
     /// 填了合理的分辨率才建虚拟屏
@@ -88,7 +88,7 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
         guard z > 1 else { return 1 }
         let baseW = Double(hiDPI ? width / 2 : width)
         let baseH = Double(hiDPI ? height / 2 : height)
-        let cap = hiDPI ? min(baseW / 800, baseH / 525) : 2
+        let cap = hiDPI ? min(baseW / 800, baseH / 525) : 3
         return min(z, max(1, cap))
     }
 

@@ -30,6 +30,9 @@ final class FontBoost {
     private var steps = 0
     /// bundle ID → 本次会话放大了几级（防重复激活叠级数；断开时按它缩回）
     private var boosted: [String: Int] = [:]
+    /// 缩回回调还没跑到的 bundle ID：这段窗口里再 sync 不会重新放大
+    /// （否则旧的 +N 还没缩回、新的 +N 又发一遍，级数就错位了）；回调自己会把旧的那笔缩回
+    private var pendingUnboost: Set<String> = []
     private var observer: NSObjectProtocol?
 
     /// 触摸模式且连着：group 是它所属的档；nil（桌面模式、断开、暂停）= 缩回并停止监听
@@ -51,13 +54,14 @@ final class FontBoost {
     private func boost(_ app: NSRunningApplication?) {
         guard let app, let bundleID = app.bundleIdentifier,
               let kind = Self.zoomableApps[bundleID], boosted[bundleID] == nil,
+              !pendingUnboost.contains(bundleID),
               app.processIdentifier > 0, steps > 0 else { return }
         boosted[bundleID] = steps
         post(key: Self.equalKey, times: steps, to: app.processIdentifier)
         Log.info("🔠 字号放大：\(kind)「\(bundleID)」+\(steps) 级（远程结束时自动缩回同样级数）")
     }
 
-    private func stop() {
+    func stop() {
         if let observer {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             self.observer = nil
@@ -66,9 +70,14 @@ final class FontBoost {
         boosted = [:]
         steps = 0
         guard !owed.isEmpty else { return }
-        // 缩回：逐个激活再发 ⌘−（App 把按键交给它的当前窗口）；错开一点发，别挤在一个 App 里
+        // 缩回：逐个激活再发 ⌘−（App 把按键交给它的当前窗口）；错开一点发，别挤在一个 App 里。
+        // 回调跑到时若这个 App 又在了别的会话里被记着（boosted 里又有了），说明中途重新放大过，
+        // 那笔新的归新的缩回管，这里不缩，免得把新的也缩掉
         for (i, entry) in owed.enumerated() {
+            pendingUnboost.insert(entry.key)
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.4) {
+                self.pendingUnboost.remove(entry.key)
+                guard self.boosted[entry.key] == nil else { return }
                 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: entry.key).first else {
                     Log.info("⚠️ \(entry.key) 已经不在运行，字号没缩回：再打开若偏大，在 App 里按 ⌘− \(entry.value) 次复原")
                     return
