@@ -35,13 +35,15 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
     /// （合成编码对 Optional 用 encodeIfPresent，nil 不落盘），旧版本不认这一项、照类别用；
     /// 不认识的值（更新的版本加的）也按没拨过读，设备配置照旧留着
     var behavior: DeviceBehavior?
+    /// 屏幕缩放倍数：nil = 不缩放（默认）。没拨过不写进配置，旧版本不认这一项、照默认用
+    var zoom: Double?
     var id: String { name }
     var inComputerGroup: Bool { uuComputer ?? (kind == .computer) }
 
     /// 自定义 init(from:) 会压掉合成的 memberwise init，这里按原样补回（各处调用不变）
     init(name: String, kind: DeviceKind, width: Int, height: Int,
          hiDPI: Bool = true, uuComputer: Bool? = nil, platform: String? = nil,
-         behavior: DeviceBehavior? = nil) {
+         behavior: DeviceBehavior? = nil, zoom: Double? = nil) {
         self.name = name
         self.kind = kind
         self.width = width
@@ -50,6 +52,7 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
         self.uuComputer = uuComputer
         self.platform = platform
         self.behavior = behavior
+        self.zoom = zoom
     }
 
     /// 宽松解码：behavior 遇到不认识的值按没拨过处理，而不是让整份配置解码失败被丢掉
@@ -63,6 +66,7 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
         uuComputer = try c.decodeIfPresent(Bool.self, forKey: .uuComputer)
         platform = try c.decodeIfPresent(String.self, forKey: .platform)
         behavior = try? c.decodeIfPresent(DeviceBehavior.self, forKey: .behavior)
+        zoom = try c.decodeIfPresent(Double.self, forKey: .zoom)
     }
 
     /// 填了合理的分辨率才建虚拟屏
@@ -75,17 +79,17 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
         return "\(width)×\(height)\(hiDPI ? " 高清" : "")\(zs)"
     }
 
-    /// 温和的逻辑宽缩倍（C 层，试体感用）：手机 1.35×、平板 1.25×、电脑组 1×（不动）。
+    /// 温和的逻辑宽缩倍（用户拨的）：nil = 不缩放（默认）。
     /// 逻辑宽除以它 → 推流文字同比变大；再夹在「缩完逻辑长边 ≥800 点、短边 ≥525 点」之内——
     /// 低于这个门槛 macOS 不给 HiDPI（实测静默回退 1x、逻辑尺寸等于 framebuffer，字反而不放大），
-    /// 夹不住就少缩或不缩。倍数是试出来的体感值，改这里一处即可
+    /// 夹不住就少缩；实际生效倍数见状态栏尺寸标记
     var screenShrink: Double {
-        if inComputerGroup { return 1 }
-        let factor = kind == .tablet ? 1.25 : 1.35
+        let z = zoom ?? 1
+        guard z > 1 else { return 1 }
         let baseW = Double(hiDPI ? width / 2 : width)
         let baseH = Double(hiDPI ? height / 2 : height)
         let cap = hiDPI ? min(baseW / 800, baseH / 525) : 2
-        return min(factor, max(1, cap))
+        return min(z, max(1, cap))
     }
 
     static func make(name: String, kind: DeviceKind) -> DeviceConfig {

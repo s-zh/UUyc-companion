@@ -65,7 +65,7 @@ final class DisplayManager {
 
     private static func same(_ a: DeviceConfig?, _ b: DeviceConfig?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
-        return a.width == b.width && a.height == b.height && a.hiDPI == b.hiDPI
+        return a.width == b.width && a.height == b.height && a.hiDPI == b.hiDPI && a.zoom == b.zoom
     }
 
     /// 已是同规格虚拟屏则不动

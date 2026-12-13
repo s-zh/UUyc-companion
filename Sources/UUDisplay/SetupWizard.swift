@@ -151,6 +151,17 @@ struct DeviceRow: View {
         Binding(get: { cfg.behavior }, set: { cfg.behavior = $0 })
     }
 
+    /// 缩放：nil = 不缩放（默认）；改完自动保存，下次连入生效
+    private var zoomBinding: Binding<Double?> {
+        Binding(get: { cfg.zoom }, set: { cfg.zoom = $0 })
+    }
+
+    private static let zoomOptions: [Double] = [1.25, 1.5, 2, 2.5, 3]
+
+    private static func zoomText(_ z: Double) -> String {
+        z == z.rounded() ? String(Int(z)) : String(z)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
@@ -192,6 +203,15 @@ struct DeviceRow: View {
                     }
                     .pickerStyle(.menu).labelsHidden().frame(width: 112)
                     .help("模式：\(DeviceBehavior.defaultsText)没拨过按 UU 分组默认。切换即时生效，无需重新连接")
+
+                    Picker("", selection: zoomBinding) {
+                        Text("不缩放（默认）").tag(Double?.none)
+                        ForEach(Self.zoomOptions, id: \.self) { z in
+                            Text("缩放 \(Self.zoomText(z))×").tag(Double?.some(z))
+                        }
+                    }
+                    .pickerStyle(.menu).labelsHidden().frame(width: 140)
+                    .help("屏幕缩放：倍数越大推流后的文字越大、虚拟屏的逻辑分辨率越小，实际倍数见状态栏。逻辑长边小于 800 点或短边小于 525 点时 macOS 不再提供 HiDPI、画面会偏软，倍数会相应封顶。默认不缩放")
 
                     Button { showComparison.toggle() } label: {
                         Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
