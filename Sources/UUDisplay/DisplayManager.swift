@@ -292,7 +292,10 @@ final class DisplayManager {
         }
         let settings = CGVirtualDisplaySettings()
         settings.hiDPI = cfg.hiDPI
-        let mw = cfg.hiDPI ? w / 2 : w, mh = cfg.hiDPI ? h / 2 : h
+        // mode 尺寸是逻辑点：高清时 = 填的像素 / 2，再除以温和缩倍（见 DeviceConfig.screenShrink，字同比变大）
+        let z = cfg.screenShrink
+        let mw = Int((Double(cfg.hiDPI ? w / 2 : w) / z).rounded())
+        let mh = Int((Double(cfg.hiDPI ? h / 2 : h) / z).rounded())
         // 本地构建改动：刷新率 60 → 120（原版写死 60，导致 UU 远程串流被压在 60 帧）
         settings.modes = [CGVirtualDisplayMode(width: UInt(mw), height: UInt(mh), refreshRate: 120)]
         guard autoreleasepool(invoking: { display.apply(settings) }) else {

@@ -6,6 +6,7 @@ final class Coordinator {
     let monitor = UUMonitor()
     let display = DisplayManager()
     let touchTap = TouchTapController()
+    let fontBoost = FontBoost()
     private let store = ConfigStore.shared
 
     /// 状态变化时通知菜单栏刷新
@@ -32,7 +33,7 @@ final class Coordinator {
         // 虚拟屏上线、屏幕重排、设主屏都会广播这个通知：手势范围跟着屏走
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in
-            self?.syncGestures()
+            self?.syncTouchSession()
         }
     }
 
@@ -75,7 +76,7 @@ final class Coordinator {
         display.remove()
         controllerName = nil
         touchTap.connectionEnded()
-        syncGestures()
+        syncTouchSession()
         onChange?()
     }
 
@@ -128,7 +129,7 @@ final class Coordinator {
     }
 
     private func apply(_ cfg: DeviceConfig?) {
-        defer { onChange?(); syncGestures() }
+        defer { onChange?(); syncTouchSession() }
         guard let cfg, cfg.kind != .computer, cfg.hasSize else {
             if display.isActive { display.remove() }
             Log.info(cfg == nil ? "无可用配置，不切换" : "「\(cfg!.name)」不指定分辨率或还没填写，不切换")
@@ -138,21 +139,26 @@ final class Coordinator {
         display.create(cfg)
     }
 
-    // MARK: - 手势翻译
+    // MARK: - 触摸会话（手势翻译 + 字号放大）
 
-    /// 手势翻译只在同时满足时运行：已连接、没暂停、虚拟屏在线、这台设备的模式是触摸。
-    /// 两种模式的虚拟屏完全相同，切换模式不重建屏幕、只改拦不拦手势（即时生效）。
-    /// 范围 = 虚拟屏全屏；阈值按这一屏比设计尺寸（540 点）大几倍放大，在手机上手感不变（见 TouchTranslator）
-    func syncGestures() {
+    /// 手势翻译和字号放大都只在同时满足时运行：已连接、没暂停、虚拟屏在线、这台设备的模式是触摸。
+    /// 两种模式的虚拟屏完全相同，切换模式不重建屏幕、只改拦不拦手势和放不放大字号（即时生效）。
+    /// 手势范围 = 虚拟屏全屏；阈值按这一屏比设计尺寸（540 点）大几倍放大，在手机上手感不变（见 TouchTranslator）
+    func syncTouchSession() {
         var region: TouchRegion?
-        if connected, !store.config.paused, display.isActive,
-           let id = display.virtualDisplayID, let cfg = display.current,
+        var fontGroup: FontGroup?
+        if connected, !store.config.paused, display.isActive, let cfg = display.current,
            effectiveBehavior(cfg) == .touch {
-            let bounds = CGDisplayBounds(id)
-            if bounds.width > 1, bounds.height > 1 {
-                region = TouchRegion(screen: bounds, scale: min(bounds.width, bounds.height) / 540)
+            if let id = display.virtualDisplayID {
+                let bounds = CGDisplayBounds(id)
+                if bounds.width > 1, bounds.height > 1 {
+                    region = TouchRegion(screen: bounds, scale: min(bounds.width, bounds.height) / 540)
+                }
             }
+            // 字号档跟 snug 的 ZoomGroup：电脑组跟随平板（都是大屏），其余按平板/手机
+            fontGroup = cfg.inComputerGroup ? .tablet : (cfg.kind == .tablet ? .tablet : .phone)
         }
+        fontBoost.sync(fontGroup)
         guard region != gestureRegion else { return }
         // 只在成功时记账：失败（多半是没授权、监听建不起来）不记，下次同步（连入、配置变更、屏幕变化）会再试
         if touchTap.setRegion(region) { gestureRegion = region }
@@ -168,7 +174,7 @@ final class Coordinator {
         } else if connected {
             handleConnect()
         }
-        syncGestures()
+        syncTouchSession()
         onChange?()
     }
 
@@ -177,7 +183,7 @@ final class Coordinator {
         if connected, !store.config.paused {
             if let name = controllerName { resolve(name) } else { handleConnect() }
         }
-        syncGestures()
+        syncTouchSession()
         onChange?()
     }
 

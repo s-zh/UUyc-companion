@@ -69,7 +69,24 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
     var hasSize: Bool { DeviceConfig.validSize.contains(width) && DeviceConfig.validSize.contains(height) }
     static let validSize = 320...16384
 
-    var sizeLabel: String { "\(width)×\(height)\(hiDPI ? " 高清" : "")" }
+    var sizeLabel: String {
+        let z = screenShrink
+        let zs = z == 1 ? "" : " ×\(z == z.rounded() ? String(Int(z)) : String(z))"
+        return "\(width)×\(height)\(hiDPI ? " 高清" : "")\(zs)"
+    }
+
+    /// 温和的逻辑宽缩倍（C 层，试体感用）：手机 1.35×、平板 1.25×、电脑组 1×（不动）。
+    /// 逻辑宽除以它 → 推流文字同比变大；再夹在「缩完逻辑长边 ≥800 点、短边 ≥525 点」之内——
+    /// 低于这个门槛 macOS 不给 HiDPI（实测静默回退 1x、逻辑尺寸等于 framebuffer，字反而不放大），
+    /// 夹不住就少缩或不缩。倍数是试出来的体感值，改这里一处即可
+    var screenShrink: Double {
+        if inComputerGroup { return 1 }
+        let factor = kind == .tablet ? 1.25 : 1.35
+        let baseW = Double(hiDPI ? width / 2 : width)
+        let baseH = Double(hiDPI ? height / 2 : height)
+        let cap = hiDPI ? min(baseW / 800, baseH / 525) : 2
+        return min(factor, max(1, cap))
+    }
 
     static func make(name: String, kind: DeviceKind) -> DeviceConfig {
         DeviceConfig(name: name, kind: kind, width: 0, height: 0)
