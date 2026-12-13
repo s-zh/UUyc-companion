@@ -146,58 +146,86 @@ struct DeviceRow: View {
         Binding(get: { cfg[keyPath: key] == 0 ? nil : cfg[keyPath: key] }, set: { cfg[keyPath: key] = $0 ?? 0 })
     }
 
-    /// 模式：nil = 没拨过，按设备类别默认（手机、平板触摸，电脑桌面）；改完自动保存、即时生效
+    /// 模式：nil = 没拨过，按 UU 分组默认（电脑组桌面，手机/平板组触摸）；改完自动保存、即时生效
     private var behaviorBinding: Binding<DeviceBehavior?> {
         Binding(get: { cfg.behavior }, set: { cfg.behavior = $0 })
     }
 
+    /// 缩放：nil = 没拨过，按分组默认（电脑组 1 倍、平板 1.5 倍、手机 2 倍）
+    private var zoomBinding: Binding<Double?> {
+        Binding(get: { cfg.zoom }, set: { cfg.zoom = $0 })
+    }
+
+    private static let zoomOptions: [Double] = [1, 1.5, 2, 2.5, 3]
+
+    private static func zoomText(_ z: Double) -> String {
+        z == z.rounded() ? String(Int(z)) : String(z)
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            DeviceIcon(cfg: cfg)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(cfg.name).font(.system(size: 14)).lineLimit(1)
-                if cfg.kind != .computer && !cfg.hasSize {
-                    Text("填写后才会准备虚拟屏").font(.caption).foregroundStyle(.orange).lineLimit(1)
-                }
-            }
-            .frame(width: 120, alignment: .leading)
-            Picker("", selection: customBinding) {
-                Text("不指定分辨率").tag(false)
-                Text("自定义分辨率").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 164)
-
-            if cfg.kind == .computer {
-                Text("不指定虚拟屏分辨率，由UU远程决定").foregroundStyle(.secondary)
-            } else {
-                TextField("宽", value: sizeBinding(\.width), format: .number.grouping(.never))
-                    .frame(width: 58).multilineTextAlignment(.trailing)
-                Text("×")
-                TextField("高", value: sizeBinding(\.height), format: .number.grouping(.never))
-                    .frame(width: 58)
-                Toggle("高清", isOn: $cfg.hiDPI)
-                    .help("高清（HiDPI）：文字更清晰，保持勾选（推荐）")
-
-                Picker("", selection: behaviorBinding) {
-                    Text("默认（\(defaultBehavior(for: cfg.kind).title)）").tag(DeviceBehavior?.none)
-                    ForEach(DeviceBehavior.allCases) { behavior in
-                        Text(behavior.title).tag(DeviceBehavior?.some(behavior))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                DeviceIcon(cfg: cfg)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cfg.name).font(.system(size: 14)).lineLimit(1)
+                    if cfg.kind != .computer && !cfg.hasSize {
+                        Text("填写后才会准备虚拟屏").font(.caption).foregroundStyle(.orange).lineLimit(1)
                     }
                 }
-                .pickerStyle(.menu).labelsHidden().frame(width: 112)
-                .help("模式：\(DeviceBehavior.defaultsText)没拨过按设备类别默认。切换即时生效，无需重新连接")
-
-                Button { showComparison.toggle() } label: {
-                    Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Picker("", selection: customBinding) {
+                    Text("不指定分辨率").tag(false)
+                    Text("自定义分辨率").tag(true)
                 }
-                .buttonStyle(.plain)
-                .help("两种模式有什么不同？")
-                .popover(isPresented: $showComparison, arrowEdge: .bottom) { ModesComparisonView() }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 164)
+
+                if cfg.kind == .computer {
+                    Text("不指定虚拟屏分辨率，由UU远程决定").foregroundStyle(.secondary)
+                } else {
+                    TextField("宽", value: sizeBinding(\.width), format: .number.grouping(.never))
+                        .frame(width: 58).multilineTextAlignment(.trailing)
+                    Text("×")
+                    TextField("高", value: sizeBinding(\.height), format: .number.grouping(.never))
+                        .frame(width: 58)
+                }
             }
-            Spacer(minLength: 0)
+
+            if cfg.kind != .computer {
+                HStack(spacing: 12) {
+                    Toggle("高清", isOn: $cfg.hiDPI)
+                        .help("高清（HiDPI）：文字更清晰，保持勾选（推荐）")
+
+                    Picker("", selection: behaviorBinding) {
+                        Text("默认（\(defaultBehavior(for: cfg).title)）").tag(DeviceBehavior?.none)
+                        ForEach(DeviceBehavior.allCases) { behavior in
+                            Text(behavior.title).tag(DeviceBehavior?.some(behavior))
+                        }
+                    }
+                    .pickerStyle(.menu).labelsHidden().frame(width: 112)
+                    .help("模式：\(DeviceBehavior.defaultsText)没拨过按 UU 分组默认。切换即时生效，无需重新连接")
+
+                    Picker("", selection: zoomBinding) {
+                        Text("缩放默认（\(Self.zoomText(DeviceConfig.defaultZoom(for: cfg)))×）").tag(Double?.none)
+                        ForEach(Self.zoomOptions, id: \.self) { z in
+                            Text("缩放 \(Self.zoomText(z))×").tag(Double?.some(z))
+                        }
+                    }
+                    .pickerStyle(.menu).labelsHidden().frame(width: 118)
+                    .help("屏幕缩放：倍数越大推流后的文字越大，虚拟屏的逻辑分辨率越小。没拨过按分组默认：电脑组 1×、平板 1.4×、手机 2×。注意：逻辑长边小于 800 点或短边小于 525 点时 macOS 不再提供 HiDPI，画面会偏软——想更清晰就降一档")
+
+                    Button { showComparison.toggle() } label: {
+                        Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("两种模式有什么不同？")
+                    .popover(isPresented: $showComparison, arrowEdge: .bottom) { ModesComparisonView() }
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .padding(.horizontal, 14)
-        .frame(height: 56)
+        .padding(.vertical, 10)
+        .frame(minHeight: 56)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.08)))
     }

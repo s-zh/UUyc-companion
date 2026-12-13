@@ -52,9 +52,12 @@ enum DeviceBehavior: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 没拨过开关时默认用它的设备，如「手机、平板」（按 defaultBehavior 算，规则变了跟着变）
+    /// 没拨过开关时默认用它的设备分组（按 UU 的「全部设备」分组：电脑组桌面，手机/平板组触摸）
     var defaultKinds: String {
-        DeviceKind.allCases.filter { defaultBehavior(for: $0) == self }.map(\.label).joined(separator: "、")
+        switch self {
+        case .touch: return "手机/平板"
+        case .desktop: return "电脑"
+        }
     }
 
     /// 同一件事的一段话版本
@@ -65,23 +68,20 @@ enum DeviceBehavior: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 各类设备默认用哪种：「手机、平板默认触摸，电脑默认桌面。」
+    /// 各类设备默认用哪种：「电脑组设备默认桌面，手机和平板默认触摸。」
     static var defaultsText: String {
-        allCases.map { "\($0.defaultKinds)默认\($0.title)" }.joined(separator: "，") + "。"
+        "电脑组设备默认桌面，手机和平板默认触摸。"
     }
 }
 
-extension DeviceKind {
-    /// 触屏设备：手机、平板
-    var isTouch: Bool { self != .computer }
+/// 没拨过开关时这台设备用哪种：按 UU 的分组——电脑组是桌面，手机/平板组是触摸
+/// （分组以 uuComputer 为准、没记过的回落到 kind；UU 读到的分组比 kind 准，
+/// 比如接了键鼠的 MacBook 在 UU 里就是电脑组）
+func defaultBehavior(for cfg: DeviceConfig) -> DeviceBehavior {
+    cfg.inComputerGroup ? .desktop : .touch
 }
 
-/// 没拨过开关时这一类用哪种：触屏设备触摸，电脑桌面
-func defaultBehavior(for kind: DeviceKind) -> DeviceBehavior {
-    kind.isTouch ? .touch : .desktop
-}
-
-/// 这台设备此刻实际用的模式：拨过开关按开关，没拨过按类别
+/// 这台设备此刻实际用的模式：拨过开关按开关，没拨过按分组
 func effectiveBehavior(_ cfg: DeviceConfig) -> DeviceBehavior {
-    cfg.behavior ?? defaultBehavior(for: cfg.kind)
+    cfg.behavior ?? defaultBehavior(for: cfg)
 }
