@@ -5,6 +5,7 @@ import AppKit
 final class Coordinator {
     let monitor = UUMonitor()
     let display = DisplayManager()
+    let touchTap = TouchTapController()
     private let store = ConfigStore.shared
 
     /// 状态变化时通知菜单栏刷新
@@ -14,6 +15,8 @@ final class Coordinator {
     private var namePoll: Timer?
     private var connectedAt = Date.distantPast
     private var openedUUWindow = false
+    /// 手势翻译此刻的范围；和上次相同就不重设监听
+    private var gestureRegion: TouchRegion?
 
     /// 调试：模拟连入的控制端名称（不读 UU）
     var simulatedName: String?
@@ -26,6 +29,11 @@ final class Coordinator {
         monitor.onConnect = { [weak self] in self?.handleConnect() }
         monitor.onDisconnect = { [weak self] in self?.handleDisconnect() }
         monitor.start()
+        // 虚拟屏上线、屏幕重排、设主屏都会广播这个通知：手势范围跟着屏走
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.syncGestures()
+        }
     }
 
     /// 开关打开且私有 API 可用时关闭物理屏；看门狗是可选兜底（快捷键 ⌃⌥⌘9 始终可用）
@@ -39,7 +47,8 @@ final class Coordinator {
         guard connected else { return "等待其它设备连接中" }
         let who = controllerName ?? "未知设备"
         if let c = display.current, display.isActive {
-            return "\(who) 已连接 · 虚拟屏已匹配 \(c.sizeLabel)\(display.physicalOff ? " · 物理屏幕已软关闭" : "")"
+            let mode = effectiveBehavior(c) == .touch ? " · 触摸模式" : " · 桌面模式"
+            return "\(who) 已连接 · 虚拟屏已匹配 \(c.sizeLabel)\(display.physicalOff ? " · 物理屏幕已软关闭" : "")\(mode)"
         }
         return "\(who) 已连接 · 虚拟屏没有调整"
     }
@@ -65,6 +74,8 @@ final class Coordinator {
         namePoll = nil
         display.remove()
         controllerName = nil
+        touchTap.connectionEnded()
+        syncGestures()
         onChange?()
     }
 
@@ -117,7 +128,7 @@ final class Coordinator {
     }
 
     private func apply(_ cfg: DeviceConfig?) {
-        defer { onChange?() }
+        defer { onChange?(); syncGestures() }
         guard let cfg, cfg.kind != .computer, cfg.hasSize else {
             if display.isActive { display.remove() }
             Log.info(cfg == nil ? "无可用配置，不切换" : "「\(cfg!.name)」不指定分辨率或还没填写，不切换")
@@ -125,6 +136,26 @@ final class Coordinator {
         }
         if display.matches(cfg) { return }
         display.create(cfg)
+    }
+
+    // MARK: - 手势翻译
+
+    /// 手势翻译只在同时满足时运行：已连接、没暂停、虚拟屏在线、这台设备的模式是触摸。
+    /// 两种模式的虚拟屏完全相同，切换模式不重建屏幕、只改拦不拦手势（即时生效）。
+    /// 范围 = 虚拟屏全屏；阈值按这一屏比设计尺寸（540 点）大几倍放大，在手机上手感不变（见 TouchTranslator）
+    func syncGestures() {
+        var region: TouchRegion?
+        if connected, !store.config.paused, display.isActive,
+           let id = display.virtualDisplayID, let cfg = display.current,
+           effectiveBehavior(cfg) == .touch {
+            let bounds = CGDisplayBounds(id)
+            if bounds.width > 1, bounds.height > 1 {
+                region = TouchRegion(screen: bounds, scale: min(bounds.width, bounds.height) / 540)
+            }
+        }
+        guard region != gestureRegion else { return }
+        // 只在成功时记账：失败（多半是没授权、监听建不起来）不记，下次同步（连入、配置变更、屏幕变化）会再试
+        if touchTap.setRegion(region) { gestureRegion = region }
     }
 
     // MARK: - 菜单操作
@@ -137,6 +168,7 @@ final class Coordinator {
         } else if connected {
             handleConnect()
         }
+        syncGestures()
         onChange?()
     }
 
@@ -145,6 +177,7 @@ final class Coordinator {
         if connected, !store.config.paused {
             if let name = controllerName { resolve(name) } else { handleConnect() }
         }
+        syncGestures()
         onChange?()
     }
 
@@ -162,6 +195,7 @@ final class Coordinator {
     }
 
     func shutdown(completion: @escaping () -> Void) {
+        touchTap.stopEverything()
         display.remove(completion: completion)
     }
 }

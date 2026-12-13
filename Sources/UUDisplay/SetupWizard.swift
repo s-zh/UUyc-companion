@@ -10,6 +10,8 @@ final class WizardModel: ObservableObject {
     @Published var trusted = UUReader.isTrusted
     @Published var collapsedComputers = false
     @Published var collapsedMobiles = false
+    /// 「两种模式有什么不同？」对照弹层（同一时间只开一个，挂在最后点的那个设备行上）
+    @Published var modesComparisonShown = false
 
     /// 自动保存后回调（设置窗口借此重新应用配置、显示「已自动保存」）
     var onSaved: (() -> Void)?
@@ -126,6 +128,7 @@ struct DeviceIcon: View {
 
 struct DeviceRow: View {
     @Binding var cfg: DeviceConfig
+    @Binding var showComparison: Bool
 
     /// 两档：无须定义（=电脑，不调整）/ 自定义分辨率
     private var customBinding: Binding<Bool> {
@@ -143,6 +146,11 @@ struct DeviceRow: View {
         Binding(get: { cfg[keyPath: key] == 0 ? nil : cfg[keyPath: key] }, set: { cfg[keyPath: key] = $0 ?? 0 })
     }
 
+    /// 模式：nil = 没拨过，按设备类别默认（手机、平板触摸，电脑桌面）；改完自动保存、即时生效
+    private var behaviorBinding: Binding<DeviceBehavior?> {
+        Binding(get: { cfg.behavior }, set: { cfg.behavior = $0 })
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             DeviceIcon(cfg: cfg)
@@ -152,23 +160,39 @@ struct DeviceRow: View {
                     Text("填写后才会准备虚拟屏").font(.caption).foregroundStyle(.orange).lineLimit(1)
                 }
             }
-            .frame(width: 160, alignment: .leading)
+            .frame(width: 120, alignment: .leading)
             Picker("", selection: customBinding) {
                 Text("不指定分辨率").tag(false)
                 Text("自定义分辨率").tag(true)
             }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 190)
+            .pickerStyle(.segmented).labelsHidden().frame(width: 164)
 
             if cfg.kind == .computer {
                 Text("不指定虚拟屏分辨率，由UU远程决定").foregroundStyle(.secondary)
             } else {
                 TextField("宽", value: sizeBinding(\.width), format: .number.grouping(.never))
-                    .frame(width: 62).multilineTextAlignment(.trailing)
+                    .frame(width: 58).multilineTextAlignment(.trailing)
                 Text("×")
                 TextField("高", value: sizeBinding(\.height), format: .number.grouping(.never))
-                    .frame(width: 62)
-                Text("像素").foregroundStyle(.secondary)
-                Toggle("高清（HiDPI）", isOn: $cfg.hiDPI)
+                    .frame(width: 58)
+                Toggle("高清", isOn: $cfg.hiDPI)
+                    .help("高清（HiDPI）：文字更清晰，保持勾选（推荐）")
+
+                Picker("", selection: behaviorBinding) {
+                    Text("默认（\(defaultBehavior(for: cfg.kind).title)）").tag(DeviceBehavior?.none)
+                    ForEach(DeviceBehavior.allCases) { behavior in
+                        Text(behavior.title).tag(DeviceBehavior?.some(behavior))
+                    }
+                }
+                .pickerStyle(.menu).labelsHidden().frame(width: 112)
+                .help("模式：\(DeviceBehavior.defaultsText)没拨过按设备类别默认。切换即时生效，无需重新连接")
+
+                Button { showComparison.toggle() } label: {
+                    Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("两种模式有什么不同？")
+                .popover(isPresented: $showComparison, arrowEdge: .bottom) { ModesComparisonView() }
             }
             Spacer(minLength: 0)
         }
@@ -176,6 +200,54 @@ struct DeviceRow: View {
         .frame(height: 56)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.08)))
+    }
+}
+
+/// 「两种模式有什么不同？」对照弹层：一种模式一张卡，排法参考 snug 的 TouchModesPage。
+/// 一项一行、两种同样几项，对着看一眼就分得清
+struct ModesComparisonView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("两种模式有什么不同？").font(.headline)
+            ForEach(DeviceBehavior.allCases) { behavior in
+                ModeCard(behavior: behavior)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(DeviceBehavior.defaultsText)
+                Text("可随时切换，即时生效，无需重新连接；两种模式的虚拟屏完全相同，切换不会重建屏幕。")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: 440)
+        .padding(16)
+    }
+}
+
+/// 一种模式：图标、名字、默认用它的设备，下面一项一行，项名都是两个字、自然对齐
+private struct ModeCard: View {
+    let behavior: DeviceBehavior
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: behavior.symbol).foregroundStyle(.tint)
+                Text(behavior.title).font(.subheadline.bold())
+                Text("\(behavior.defaultKinds)默认").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(behavior.comparison, id: \.aspect) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(item.aspect).font(.caption).foregroundStyle(.secondary)
+                        .frame(width: 30, alignment: .leading)
+                    Text(item.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -229,7 +301,7 @@ struct WizardView: View {
                     if !computers.isEmpty {
                         DeviceGroupHeader(title: "电脑", count: computers.count, collapsed: $model.collapsedComputers)
                         if !model.collapsedComputers {
-                            ForEach(computers, id: \.wrappedValue.id) { DeviceRow(cfg: $0) }
+                            ForEach(computers, id: \.wrappedValue.id) { DeviceRow(cfg: $0, showComparison: $model.modesComparisonShown) }
                         }
                     }
                     let mobiles = model.mobiles
@@ -239,7 +311,7 @@ struct WizardView: View {
                             Text("💡 不知道屏幕分辨率？问问 AI：「<我的设备名称及型号>的屏幕物理分辨率是多少？」把查到的数字填进来，单位是像素，大的数字填在左边。")
                                 .font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            ForEach(mobiles, id: \.wrappedValue.id) { DeviceRow(cfg: $0) }
+                            ForEach(mobiles, id: \.wrappedValue.id) { DeviceRow(cfg: $0, showComparison: $model.modesComparisonShown) }
                         }
                     }
                 }

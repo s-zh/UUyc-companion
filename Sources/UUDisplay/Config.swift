@@ -31,8 +31,38 @@ struct DeviceConfig: Codable, Identifiable, Hashable {
     /// 从 UU「全部设备」导入时记下的分组与系统类型（用于按 UU 的样子分组、显示图标）
     var uuComputer: Bool?
     var platform: String?
+    /// 模式（触摸、桌面）：nil 按设备类别默认（见 defaultBehavior）。没拨过不写进配置
+    /// （合成编码对 Optional 用 encodeIfPresent，nil 不落盘），旧版本不认这一项、照类别用；
+    /// 不认识的值（更新的版本加的）也按没拨过读，设备配置照旧留着
+    var behavior: DeviceBehavior?
     var id: String { name }
     var inComputerGroup: Bool { uuComputer ?? (kind == .computer) }
+
+    /// 自定义 init(from:) 会压掉合成的 memberwise init，这里按原样补回（各处调用不变）
+    init(name: String, kind: DeviceKind, width: Int, height: Int,
+         hiDPI: Bool = true, uuComputer: Bool? = nil, platform: String? = nil, behavior: DeviceBehavior? = nil) {
+        self.name = name
+        self.kind = kind
+        self.width = width
+        self.height = height
+        self.hiDPI = hiDPI
+        self.uuComputer = uuComputer
+        self.platform = platform
+        self.behavior = behavior
+    }
+
+    /// 宽松解码：behavior 遇到不认识的值按没拨过处理，而不是让整份配置解码失败被丢掉
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(DeviceKind.self, forKey: .kind)
+        width = try c.decode(Int.self, forKey: .width)
+        height = try c.decode(Int.self, forKey: .height)
+        hiDPI = try c.decodeIfPresent(Bool.self, forKey: .hiDPI) ?? true
+        uuComputer = try c.decodeIfPresent(Bool.self, forKey: .uuComputer)
+        platform = try c.decodeIfPresent(String.self, forKey: .platform)
+        behavior = try? c.decodeIfPresent(DeviceBehavior.self, forKey: .behavior)
+    }
 
     /// 填了合理的分辨率才建虚拟屏
     var hasSize: Bool { DeviceConfig.validSize.contains(width) && DeviceConfig.validSize.contains(height) }

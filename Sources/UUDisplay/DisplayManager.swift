@@ -50,6 +50,8 @@ final class DisplayManager {
 
     var isActive: Bool { vd != nil }
     var physicalOff: Bool { PhysicalDisplays.pending != nil }
+    /// 当前虚拟屏的显示器编号；没建或已释放为 nil（手势翻译的范围按它取）
+    var virtualDisplayID: CGDirectDisplayID? { vd?.displayID }
 
     static func onlineDisplays() -> [CGDirectDisplayID] {
         var count: UInt32 = 0
